@@ -1,0 +1,24 @@
+P=1024, alpha=5 us; latency term ring=10.23 ms, tree=0.100 ms
+400G: ring n*=256 MB   tree n*=2.50 MB
+800G: ring n*=512 MB   tree n*=5.00 MB
+1.6T: ring n*=1024 MB   tree n*=10.01 MB
++0.2 us FEC: break-even vs 400G = 13.7 MB, vs 800G = 41.0 MB; 1 MB speed-up vs 400G = 0.964
++0.4 us FEC: break-even vs 400G = 27.3 MB, vs 800G = 81.9 MB; 1 MB speed-up vs 400G = 0.929
+
+config | P | n(GB) | 400G 800G 1.6T (s) | S800 S1.6 S1.6+0.4us
+7B, DP only | 1024 | 14.000 | 0.5697 0.29 0.1501 | 1.96 3.80 3.77
+70B, DP only | 1024 | 140.000 | 5.605 2.807 1.409 | 2.00 3.98 3.98
+70B, TP8 x PP4 | 32 | 4.375 | 0.1698 0.08508 0.04269 | 2.00 3.98 3.98
+405B, TP8 x PP16 | 8 | 6.328 | 0.2216 0.1108 0.05544 | 2.00 4.00 4.00
+25 MB bucket | 1024 | 0.025 | 0.01123 0.01073 0.01048 | 1.05 1.07 0.99
+25 MB bucket | 32 | 0.025 | 0.001279 0.0007944 0.0005522 | 1.61 2.32 2.22
+
+step-time speed-up (bandwidth-bound), r = T_comm(400G)/T_comp
+r=0.25 rho=0.0: 800G 1.11x  1.6T 1.18x
+r=0.25 rho=0.5: 800G 1.06x  1.6T 1.09x
+r=0.25 rho=0.8: 800G 1.02x  1.6T 1.04x
+r=1.0 rho=0.0: 800G 1.33x  1.6T 1.60x
+r=1.0 rho=0.5: 800G 1.20x  1.6T 1.33x
+r=1.0 rho=0.8: 800G 1.09x  1.6T 1.14x
+
+RoCEv2 header overhead @4 KB payload: 1.49% (frame), 1.96% (incl. preamble+IFG)
