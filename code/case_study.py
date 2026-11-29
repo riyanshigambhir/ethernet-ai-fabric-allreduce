@@ -102,7 +102,7 @@ FEC_INK = "#1a7f6b"                                             # darker step of
 GREY = "#8a8a8a"
 
 n = np.logspace(4, 12, 800)
-fig, (a1, a2) = plt.subplots(2, 1, figsize=(3.45, 3.75), sharex=True,
+fig, (a1, a2) = plt.subplots(2, 1, figsize=(3.45, 3.45), sharex=True,
                              gridspec_kw={"height_ratios": [1.3, 1], "hspace": 0.12})
 
 # (a) completion time
@@ -111,7 +111,7 @@ for k, B in RATES.items():
     x = ring_crossover(B)
     a1.plot([x], [t_ring(x, B)], "o", ms=3.5, color=C[k], mec="white", mew=0.6, zorder=5)
 a1.loglog(n, t_tree(n, RATES["1.6T"]), ls=(0, (1.2, 1.4)), color=GREY, lw=1.0,
-          label="Tree-type, 1.6T (idealised)")
+          label="Tree algorithm, 1.6T (idealised)")
 a1.axhline(2 * (P - 1) * ALPHA, color="#b0b0b0", lw=0.5, ls=":")
 a1.text(1.4e4, 2 * (P - 1) * ALPHA * 1.3, r"ring floor $2(P-1)\alpha\approx10$ ms", fontsize=6.2, color="#555555")
 a1.text(1.4e4, 2 * 10 * ALPHA * 1.5, r"tree floor $\approx0.1$ ms", fontsize=6.2, color="#555555")
@@ -136,10 +136,10 @@ a2.semilogx(n, t_ring(n, RATES["400G"]) / t_ring(n, RATES["1.6T"]), LS["1.6T"], 
             label="1.6T (FECo path)")
 for lab, d, ls in (("0.2", D_FEC["0.2"], (0, (4, 1.5))), ("0.4", D_FEC["0.4"], ":")):
     a2.semilogx(n, t_ring(n, RATES["400G"]) / t_ring(n, RATES["1.6T"], ALPHA + d), ls=ls, color=FEC_INK, lw=1.1,
-                label=rf"1.6T + {lab} $\mu$s FECi latency")
+                label=rf"1.6T + {lab} $\mu$s FECi delay")
     be = fec_break_even(d, RATES["400G"], RATES["1.6T"])
     a2.plot([be], [1.0], "o", ms=3.3, color=FEC_INK, mec="white", mew=0.6, zorder=6)
-a2.set_ylabel("Speed-up over 400G")
+a2.set_ylabel("Speedup over 400G")
 a2.set_xlabel("Gradient message size per GPU, $n$ (bytes)")
 a2.set_ylim(0.8, 4.3)
 a2.set_yticks([1, 2, 3, 4])
@@ -147,8 +147,8 @@ a2.legend(loc="upper left", fontsize=6.2, handlelength=2.6, borderaxespad=0.3)
 a2.text(0.98, 0.6, "(b)", transform=a2.transAxes, ha="right", fontsize=6.3)
 be2 = fec_break_even(D_FEC["0.2"], RATES["400G"], RATES["1.6T"]) / MB
 be4 = fec_break_even(D_FEC["0.4"], RATES["400G"], RATES["1.6T"]) / MB
-a2.text(4e9, 1.1, "$\\bullet$ break-even vs 400G:\n" + rf"{be2:.1f} MB (+0.2 $\mu$s)" + "\n" + rf"{be4:.1f} MB (+0.4 $\mu$s)",
-        fontsize=5.8, color="#444444", linespacing=1.1)
+a2.text(5e9, 1.08, "$\\bullet$ break even vs 400G:\n" + rf"{be2:.1f} MB (+0.2 $\mu$s)" + "\n" + rf"{be4:.1f} MB (+0.4 $\mu$s)",
+        fontsize=5.5, color="#444444", linespacing=1.1)
 a2.grid(True, which="major", color="#ececec", lw=0.4)
 a2.set_xlim(1e4, 1e12)
 fig.savefig(os.path.join(OUT, "fig_allreduce.pdf"), bbox_inches="tight", pad_inches=0.02)

@@ -11,12 +11,15 @@
 \usepackage[hidelinks]{hyperref}
 \usepackage{url}
 \def\UrlBreaks{\do\/\do-\do_\do.}
+\hyphenpenalty=10000
+\exhyphenpenalty=10000
+\emergencystretch=1.5em
 
 \newcommand{\cb}[1]{\textsuperscript{\,#1}}   % contribution tag on headings
 
 \begin{document}
 
-\title{From 800G to 1.6T Ethernet for AI Training Fabrics: A Review of IEEE~802.3df and P802.3dj with an Analytical View of Collective-Communication Speed-up}
+\title{From 800G to 1.6T Ethernet for AI Training Fabrics: A Review of IEEE~802.3df and P802.3dj with an Analytical View of Collective Communication Speedup}
 
 \author{
 \IEEEauthorblockN{Anagha Sharma\,\textsuperscript{\#1}}
@@ -40,56 +43,56 @@ f20230903@pilani.bits-pilani.ac.in}
 
 \IEEEaftertitletext{\vspace{-0.7\baselineskip}
 \begin{center}\footnotesize
-\textbf{Author contributions:} \#1 Anagha Sharma -- Secs.~I, II, IV-A, V-D (introduction, PHY fundamentals, sublayer architecture, training-level implications);
-\#2 Hitesh P S -- Secs.~III, V-B, V-C, VI-A (802.3df/dj specifications, analytical model, script and results, advantages);
-\#3 Riyanshi Gambhir -- Secs.~IV-B, V-A, VI-B, VII (AI-fabric operation, deployments, limitations, future developments).
-Sec.~VIII and the references were prepared jointly.
+\textbf{Author contributions.} \#1 Anagha Sharma: Secs.~I, II, IV.A, V.D, VII.B.
+\#2 Hitesh P S: Secs.~III, V.B, V.C, VI.A, VI.B.
+\#3 Riyanshi Gambhir: Secs.~IV.B, V.A, VI.C, VII.A.
+Sec.~VIII and the references were written together.
 \end{center}\vspace{0.1\baselineskip}}
 
 \maketitle
 
 \begin{abstract}
-Training large language models on thousands of GPUs is increasingly limited by how fast accelerators can exchange gradients over the scale-out network. This paper reviews the two IEEE~802.3 projects that take Ethernet beyond 400~Gb/s: IEEE Std~802.3df-2024, which defines 800~Gb/s Ethernet over eight 100~Gb/s lanes, and the P802.3dj draft amendment, which doubles the lane rate to 200~Gb/s and adds the 1.6~Tb/s MAC rate. We explain the physical-layer principles (PAM4, RS(544,514) forward error correction and the concatenated inner code used on 2~km optics), summarise the PHY families, and describe how the links are deployed in rail-optimized AI back-end fabrics. We then insert the 400G, 800G and 1.6T rates into the $\alpha$--$\beta$ cost model of ring AllReduce. Under stated assumptions, 800G and 1.6T shorten gradient synchronisation by about $2\times$ and $4\times$ for multi-gigabyte messages, including realistically sharded models, but give little benefit to small gradient buckets on large rings; there, an extra 0.2--0.4~$\mu$s of inner-FEC latency per step makes 1.6T slower than 400G below 14--27~MB. Limitations and upcoming transport and optics developments are also discussed.
+When a large language model is trained on thousands of GPUs, a growing share of every training step is spent moving gradients between machines. This paper reviews the two IEEE~802.3 projects that push Ethernet past 400~Gb/s. IEEE Std~802.3df-2024 builds 800~Gb/s Ethernet from eight 100~Gb/s lanes, and the P802.3dj draft doubles the lane rate to 200~Gb/s and adds a 1.6~Tb/s MAC. We cover the physical layer (PAM4, RS(544,514) forward error correction and the extra inner code on 2~km optics) and how these links are used in AI back end networks. We then put the 400G, 800G and 1.6T rates into the latency bandwidth ($\alpha$, $\beta$) model of ring AllReduce. With our assumptions, moving from 400G to 800G and 1.6T makes gradient synchronisation about 2 and 4 times faster for gradients of several gigabytes, including realistic sharded models. Small gradient buckets on large rings barely improve, and an extra 0.2 to 0.4~$\mu$s of inner FEC delay per step makes 1.6T slower than 400G below 14 to 27~MB. We also show how RoCEv2's Go Back N recovery limits faster links, and how Ultra Ethernet replaces it.
 \end{abstract}
 
 \begin{IEEEkeywords}
-800 Gigabit Ethernet, 1.6 Terabit Ethernet, IEEE 802.3df, IEEE P802.3dj, PAM4, forward error correction, AllReduce, AI data centres, RoCEv2, Ultra Ethernet.
+800 Gigabit Ethernet, 1.6 Terabit Ethernet, IEEE 802.3df, IEEE P802.3dj, PAM4, forward error correction, AllReduce, Go Back N, RoCEv2, Ultra Ethernet.
 \end{IEEEkeywords}
 
 %=====================================================================
 \section{Introduction\cb{\#1}}
-State-of-the-art neural networks have grown much faster than the memory and compute of a single accelerator. Models with tens to hundreds of billions of parameters are therefore trained across thousands of GPUs, and each training step ends with a collective operation in which the GPUs combine their gradients. Whenever that exchange is not hidden behind computation, the accelerators idle, so the bandwidth each GPU can inject into the scale-out network has become a first-order design parameter of AI clusters~\cite{gangidi2024}.
+Neural network models have outgrown single accelerators. A model with tens or hundreds of billions of parameters is trained across thousands of GPUs, and at the end of every step those GPUs add up their gradients through a collective operation. If that exchange cannot be overlapped with computation, the GPUs simply wait. For this reason, the bandwidth that each GPU can push into the network has become one of the main numbers in AI cluster design~\cite{gangidi2024}.
 
-Ethernet has answered with rapid rate increases. IEEE Std~802.3df-2024, approved on 16~February~2024, added the 800~Gb/s MAC rate and 400G/800G physical layers built from 100~Gb/s lanes~\cite{std8023df}. The companion project P802.3dj specifies 200~Gb/s-per-lane electrical and optical interfaces and the 1.6~Tb/s MAC rate~\cite{p8023dj}; it entered IEEE-SA ballot in February~2026 and, at the time of writing (November~2026), is scheduled for the December~2026 RevCom meeting. Both projects keep the Ethernet frame and MAC unchanged, so almost all of the engineering lies in the physical layer (PHY).
+Ethernet has kept up by raising its rate quickly. IEEE Std~802.3df-2024, approved on 16~February~2024, added an 800~Gb/s MAC rate and 400G and 800G physical layers made of 100~Gb/s lanes~\cite{std8023df}. Its follow on, P802.3dj, specifies 200~Gb/s lanes and a 1.6~Tb/s MAC~\cite{p8023dj}. P802.3dj went to IEEE SA ballot in February~2026 and, as of November~2026 when this paper was written, is due at the December~2026 RevCom meeting. Neither project changes the Ethernet frame or the MAC, so nearly all the new work sits in the physical layer (PHY).
 
-This review has two aims. First, it explains the working principles and specifications of 800G/1.6T Ethernet: lanes and SerDes, PAM4, forward error correction (FEC) and the PHY sublayers (Sections~II--IV). Second, it links these standards to the workload that motivates them: Section~V describes deployments and presents an analytical case study, based on the $\alpha$--$\beta$ model of ring AllReduce~\cite{patarasuk2009}, that quantifies when a faster port actually shortens gradient synchronisation. Sections~VI and VII discuss limitations and emerging developments, and Section~VIII concludes.
+Sections~II to IV explain how 800G and 1.6T Ethernet work. Section~V looks at deployments and uses a simple model of ring AllReduce~\cite{patarasuk2009} to find when a faster port really shortens gradient synchronisation. Section~VI covers advantages and limits, with a close look at RoCEv2's Go Back N recovery, and Section~VII discusses Ultra Ethernet and later PHY work.
 
 %=====================================================================
 \section{Fundamental Concepts and Working Principles\cb{\#1}}
 
-\subsection{Lanes, SerDes and the per-lane rate\cb{\#1}}
-No single channel operates at 1.6~Tb/s. A port is divided into parallel \emph{lanes}, each driven by a serializer/deserializer (SerDes), and the port rate is the lane count times the lane rate: 800GbE in 802.3df uses $8\times100$~Gb/s and 1.6TbE in P802.3dj uses $8\times200$~Gb/s. Keeping eight lanes and doubling the lane rate is the key design choice, because switch ASICs can double their capacity (51.2 to 102.4~Tb/s) without doubling pins, connectors or cables.
+\subsection{Lanes, SerDes and lane rate\cb{\#1}}
+Nothing in a 1.6~Tb/s port actually runs at 1.6~Tb/s. The port is split into parallel \emph{lanes}, each with its own serializer/deserializer (SerDes), and the port rate is simply lanes times lane rate. 800GbE in 802.3df is $8\times100$~Gb/s, and 1.6TbE in P802.3dj is $8\times200$~Gb/s. Keeping eight lanes and doubling what each one carries is the central design decision. It lets a switch chip grow from 51.2 to 102.4~Tb/s without doubling its pins, connectors or cables.
 
 \subsection{PAM4 signalling\cb{\#1}}
-For $M$ amplitude levels, the bit rate $R_b$ and symbol rate $R_s$ (baud) satisfy
+With $M$ amplitude levels, bit rate $R_b$ and symbol rate $R_s$ (in baud) are related by
 \begin{equation}
 R_b = R_s \log_2 M .
 \label{eq:pam}
 \end{equation}
-Since the 50~Gb/s lane generation, Ethernet SerDes have used four-level pulse amplitude modulation (PAM4, $M=4$), carrying two bits per symbol and halving the bandwidth needed relative to NRZ. The cost is a smaller decision distance: three eyes share the swing NRZ uses for one, an SNR penalty of $20\log_{10}3\approx9.5$~dB. A 100~Gb/s lane runs at 53.125~GBd and a 200~Gb/s lane at 106.25~GBd~\cite{p8023dj}, so a 200G electrical channel has a Nyquist frequency of 53.125~GHz. Copper loss rises steeply with frequency, so every doubling shortens passive copper reach and makes the receiver depend on DSP equalisation (feed-forward and decision-feedback equalisers), which costs power and latency.
+From the 50~Gb/s lane generation onward, Ethernet has used four level pulse amplitude modulation (PAM4, $M=4$). Two bits ride on each symbol, so the channel needs half the bandwidth NRZ would. The catch is noise margin. Three eyes now share the voltage swing that NRZ gives to one, which costs $20\log_{10}3\approx9.5$~dB of SNR. A 100~Gb/s lane runs at 53.125~GBd and a 200~Gb/s lane at 106.25~GBd~\cite{p8023dj}, putting the Nyquist frequency of a 200G electrical lane at 53.125~GHz. Copper loss climbs steeply with frequency. Each doubling therefore shortens passive copper reach and leans harder on DSP equalisers in the receiver, which adds power and delay.
 
 \subsection{Forward error correction\cb{\#1}}
-At these rates the raw bit error ratio (BER) is far too high for a usable link, so FEC is mandatory. The workhorse is the Reed--Solomon code RS(544,514) over 10-bit symbols (``KP4''): each codeword carries 514 data and 30 parity symbols, so it corrects
+At these speeds the raw bit error ratio (BER) is far too high to use directly, so FEC is required. Ethernet relies on the Reed Solomon code RS(544,514) over 10 bit symbols, usually called KP4. A codeword holds 514 data symbols and 30 parity symbols, so it can correct
 \begin{equation}
 t=\frac{n-k}{2}=\frac{544-514}{2}=15 \text{ symbols},
 \end{equation}
-with a rate overhead of $544/514-1=30/514\approx5.84\%$. Together with 256b/257b transcoding of 64b/66b blocks this sets the 200G line rate: $200\times\frac{257}{256}\times\frac{544}{514}=212.5$~Gb/s, i.e.\ 106.25~GBd by (\ref{eq:pam}). FEC latency has two parts: accumulating the 5,140 data bits of a codeword, which shrinks as the link gets faster, and decoding, which takes roughly 20--100~ns depending on the implementation and does not shrink~\cite{hoefler2023}. Faster links therefore approach a fixed per-hop FEC latency floor, and Hoefler \emph{et~al.} note that BERs approaching $10^{-4}$ may exceed what RS(544,514) alone can repair~\cite{hoefler2023}.
+at an overhead of $544/514-1=30/514\approx5.84\%$. Add the 256b/257b transcoding of 64b/66b blocks and the 200G line rate follows: $200\times\frac{257}{256}\times\frac{544}{514}=212.5$~Gb/s, or 106.25~GBd by (\ref{eq:pam}). FEC delay comes from two places. The receiver first has to collect the 5,140 data bits of a codeword, which takes less time as links get faster. It then has to decode, which takes roughly 20 to 100~ns depending on the hardware and does not get faster with the link~\cite{hoefler2023}. So every hop keeps a fixed FEC delay however fast the link becomes.
 
 %=====================================================================
 \section{Key Features, Protocols and Technical Specifications\cb{\#2}}
 
 \subsection{Project scope\cb{\#2}}
-IEEE split the work beyond 400~Gb/s into two projects (Table~\ref{tab:projects}). 802.3df reused mature 100G-lane technology to deliver 800GbE quickly, while P802.3dj took on the harder 200G-lane problem that enables 1.6TbE and denser 200/400/800G ports. A third project, P802.3dv, has been authorised for 400~Gb/s lanes.
+IEEE divided the work above 400~Gb/s into two projects (Table~\ref{tab:projects}). 802.3df reused proven 100G lanes to get 800GbE out quickly. P802.3dj took on the harder 200G lane, which is what makes 1.6TbE and denser 200G, 400G and 800G ports possible. A third project, P802.3dv, has been authorised to study 400~Gb/s lanes.
 
 \begin{table}[!t]
 \caption{IEEE 802.3 Projects Beyond 400 Gb/s (Nov.~2026)}
@@ -101,14 +104,14 @@ IEEE split the work beyond 400~Gb/s into two projects (Table~\ref{tab:projects})
 Project & Lane rate & Port rates & Status \\
 \midrule
 802.3df-2024~\cite{std8023df} & 100 Gb/s & 400G, 800G & Approved Feb.\ 2024 \\
-P802.3dj~\cite{p8023dj} & 200 Gb/s & 200G--1.6T & SA ballot; RevCom Dec.\ 2026 \\
-P802.3dv & 400 Gb/s & 400G--1.6T+ & Early stage \\
+P802.3dj~\cite{p8023dj} & 200 Gb/s & 200G to 1.6T & Draft, RevCom Dec.\ 2026 \\
+P802.3dv & 400 Gb/s & 400G to 1.6T+ & Early stage \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \subsection{PHY families\cb{\#2}}
-PHY names encode rate, medium and lane count: \mbox{1.6TBASE-DR8} is a 1.6~Tb/s baseband PHY over eight parallel single-mode fibres with 500~m (``DR'') reach. Table~\ref{tab:phys} groups the principal PHYs by medium. P802.3dj also defines 200G-lane attachment unit interfaces (e.g.\ 1.6TAUI-8, 800GAUI-4) between the switch ASIC and a pluggable module (chip-to-module, C2M) or another chip (C2C). For the copper cable PHYs the task force adopted a die-to-die insertion-loss limit of 40~dB at 53.125~GHz~\cite{p8023dj}, which shows how hard the electrical channel has become.
+A PHY name tells you the rate, the medium and the lane count. For example, \mbox{1.6TBASE-DR8} is a 1.6~Tb/s baseband PHY over eight parallel single mode fibres with 500~m (DR) reach. Table~\ref{tab:phys} groups the main PHYs by medium. P802.3dj also defines 200G attachment unit interfaces such as 1.6TAUI-8 and 800GAUI-4, which link the switch chip to a pluggable module (chip to module, C2M) or to another chip (C2C). For copper cable PHYs the task force set a die to die insertion loss limit of 40~dB at 53.125~GHz~\cite{p8023dj}.
 
 \begin{table}[!t]
 \caption{Representative PHYs by Medium}
@@ -122,58 +125,32 @@ Medium (reach) & 802.3df (8$\times$100G) & P802.3dj (200G lanes) \\
 \midrule
 Backplane & 800GBASE-KR8 & 800GBASE-KR4, 1.6TBASE-KR8 \\
 Twinax cable & 800GBASE-CR8 & 800GBASE-CR4, 1.6TBASE-CR8 \\
-MMF ($\le$100 m) & 800GBASE-SR8/VR8 & -- \\
+MMF (up to 100 m) & 800GBASE-SR8, VR8 & none \\
 SMF, 500 m & 800GBASE-DR8 & 800GBASE-DR4, 1.6TBASE-DR8 \\
 SMF, 2 km & 800GBASE-DR8-2 & 800GBASE-DR4-2, 800GBASE-FR4, 1.6TBASE-DR8-2 \\
-SMF, 10--40 km & -- & 800GBASE-LR4, coherent LR1/ER1 \\
+SMF, 10 to 40 km & none & 800GBASE-LR4, coherent LR1 and ER1 \\
 \bottomrule
 \end{tabular}}
 \end{table}
 
 \subsection{FEC options in P802.3dj\cb{\#2}}
-In P802.3dj the FEC depends on optical reach. The 500~m DR PHYs are protected only by the end-to-end RS(544,514) code (``FECo'')~\cite{p8023dj}. For the 2~km PHYs (DR-2 and FR4 variants), KP4 is kept as an \emph{outer} code and supplemented, inside the optical module, by a soft-decision extended Hamming(128,120) \emph{inner} code (``FECi'')~\cite{p8023dj}. The inner code relaxes the pre-FEC BER the optics must reach by about an order of magnitude (from roughly $2\times10^{-4}$ to the $10^{-3}$ range) at the cost of a further $128/120-1\approx6.7\%$ overhead, more module power and an extra decoding delay comparable to that of the outer code~\cite{hoefler2023}.
+In P802.3dj the choice of FEC depends on how far the optics reach. The 500~m DR PHYs use only the end to end RS(544,514) code, called FECo~\cite{p8023dj}. The 2~km PHYs (the DR-2 and FR4 types) keep KP4 as an \emph{outer} code and add a soft decision extended Hamming(128,120) \emph{inner} code inside the optical module, called FECi~\cite{p8023dj}. The inner code lets the optics work at a raw BER about ten times worse (in the $10^{-3}$ range rather than about $2\times10^{-4}$). In return it adds $128/120-1\approx6.7\%$ more overhead, some module power, and a second decoding delay similar in size to that of the outer code~\cite{hoefler2023}.
 
 \subsection{Breakout and rate flexibility\cb{\#2}}
-Because every P802.3dj PHY is built from 200G lanes, an eight-lane 1.6T port can run as one 1.6T link or break out into $2\times800$G, $4\times400$G or $8\times200$G links. AI fabrics use this to attach several NICs to one switch port and to match switch radix to the number of GPUs per rail.
+Since every P802.3dj PHY is made of 200G lanes, an eight lane 1.6T port can act as one 1.6T link or be broken out into $2\times800$G, $4\times400$G or $8\times200$G links. AI networks use this to connect several NICs to one switch port and to match switch radix to the number of GPUs on each rail.
 
 %=====================================================================
 \section{Architecture and Operation\cb{\#1,\#3}}
 
 \subsection{PHY sublayer stack\cb{\#1}}
-The MAC is identical at all rates; the PHY below it is layered (Fig.~\ref{fig:stack}). On transmit, the reconciliation sublayer (RS) maps frames onto the media-independent interface; the physical coding sublayer (PCS) encodes 64b/66b blocks, transcodes them to 256b/257b and distributes them over PCS lanes; the FEC sublayer adds RS(544,514) parity and interleaves codewords so that a burst on one physical lane is spread over several codewords; the physical medium attachment (PMA) bit-multiplexes PCS lanes onto the eight physical lanes; and the physical medium dependent (PMD) sublayer drives the laser or copper channel. With a pluggable module the AUI splits the PMA in two, and on FECi PHYs the module adds the inner code just before the optical PMD.
+The MAC is the same at every rate, and the PHY under it is built in layers. On the transmit side, the reconciliation sublayer (RS) maps frames onto the media independent interface. The physical coding sublayer (PCS) encodes 64b/66b blocks, transcodes them to 256b/257b and spreads them over PCS lanes. The FEC sublayer adds RS(544,514) parity and interleaves codewords, so an error burst on one physical lane is shared among several codewords. The physical medium attachment (PMA) multiplexes the PCS lanes onto the eight physical lanes, and the physical medium dependent (PMD) sublayer drives the laser or the copper channel. With a pluggable module, the AUI splits the PMA into a host half and a module half. On FECi PHYs the module also adds the inner code just before the optical PMD.
 
-\begin{figure}[!t]
-\centering
-\begin{tikzpicture}[
-  box/.style={draw, rounded corners=1.5pt, text width=3.1cm, minimum height=0.36cm, font=\scriptsize, align=center, fill=#1},
-  box/.default=white,
-  note/.style={font=\tiny, align=left, anchor=west, inner sep=1pt},
-  node distance=0.08cm]
-\node[box=gray!12] (mac) {MAC (unchanged)};
-\node[box, below=of mac] (rs) {RS / MII};
-\node[box=blue!8, below=of rs] (pcs) {PCS: 64b/66b $\rightarrow$ 256b/257b};
-\node[box=blue!8, below=of pcs] (fec) {FEC: RS(544,514) ``KP4''};
-\node[box, below=of fec] (pma1) {PMA (host side)};
-\node[box=orange!12, below=of pma1] (aui) {1.6TAUI-8 (8$\times$212.5 Gb/s)};
-\node[box, below=of aui] (pma2) {PMA (module) [+ inner FEC]};
-\node[box=green!10, below=of pma2] (pmd) {PMD: laser / copper driver};
-\node[box=gray!12, below=of pmd] (med) {Medium: SMF, MMF, twinax};
-\draw[decorate,decoration={brace,amplitude=3pt,mirror}] ([xshift=-3pt]rs.north west) -- ([xshift=-3pt]pmd.south west)
-  node[midway, left=4pt, font=\scriptsize] {PHY};
-\node[note, right=0.15cm of pcs] {transcode, distribute to PCS lanes};
-\node[note, right=0.15cm of fec] {$t=15$ symbols, 5.84\% overhead};
-\node[note, right=0.15cm of aui] {host ASIC $\leftrightarrow$ module};
-\node[note, right=0.15cm of pma2] {Hamming(128,120): 2 km PHYs};
-\node[note, right=0.15cm of pmd] {8 lanes $\times$ 106.25 GBd PAM4};
-\end{tikzpicture}
-\caption{Transmit-direction sublayers of a 1.6TBASE-R PHY with a pluggable module. The inner FEC exists only on FECi (2~km) optical PHYs.}
-\label{fig:stack}
-\end{figure}
 
-\subsection{Operation in an AI back-end fabric\cb{\#3}}
-AI clusters use two GPU networks. Inside a server, a proprietary scale-up link such as NVLink joins 4--8 or more GPUs at several terabits per second. Between servers, a scale-out \emph{back-end} network, separated from the front-end network that carries storage and user traffic, connects thousands of GPUs; this is where 800G and 1.6T Ethernet are deployed~\cite{gangidi2024}. Each GPU normally has its own NIC, so the NIC rate equals the per-GPU injection bandwidth.
 
-The usual topology is a \emph{rail-optimized} leaf--spine (Clos) fabric (Fig.~\ref{fig:rail}): GPU~$k$ of every server connects to rail switch~$k$, so same-index traffic, which dominates data-parallel training, crosses one switch and only cross-rail traffic climbs to the spine. Wang \emph{et~al.}~\cite{wang2024railonly} showed that LLM traffic is sparse enough across rails to remove the spine altogether (``rail-only''), Meta's ``AI Zone'' is a two-stage Clos of rack (leaf) and cluster (spine) training switches, the latter with deep buffers, joined by 400G pluggable optics over single-mode fibre; an additional, deliberately oversubscribed aggregation layer links AI Zones into a 24,000-GPU RoCE cluster on which a large Llama~3 variant was trained with 16,000 GPUs~\cite{gangidi2024}. In such fabrics GPU-to-leaf links are short (copper or 500~m DR optics), whereas leaf--spine links may need 2~km optics and hence FECi.
+\subsection{Operation in an AI back end network\cb{\#3}}
+An AI cluster has two networks for its GPUs. Inside a server, a proprietary scale up link such as NVLink joins four to eight or more GPUs at several terabits per second. Between servers, a scale out \emph{back end} network connects thousands of GPUs. It is kept apart from the front end network that carries storage and user traffic, and it is where 800G and 1.6T Ethernet are used~\cite{gangidi2024}. Each GPU usually has its own NIC, so the NIC rate is the bandwidth that GPU can inject.
+
+The usual layout is a \emph{rail optimized} leaf and spine (Clos) network (Fig.~\ref{fig:rail}). GPU~$k$ in every server connects to rail switch~$k$. Traffic between GPUs with the same index, which is most data parallel traffic, therefore crosses a single switch, and only traffic between rails goes up to the spine. Wang \emph{et~al.}~\cite{wang2024railonly} showed that LLM training sends so little traffic across rails that the spine can be dropped altogether (rail only). Meta builds an ``AI Zone'' as a two stage Clos of rack switches and cluster switches with deep buffers, connected by 400G pluggable optics over single mode fibre. A deliberately oversubscribed extra layer joins AI Zones into a 24,000 GPU RoCE cluster, on which a large Llama~3 model was trained with 16,000 GPUs~\cite{gangidi2024}. In networks like these, links from GPU to leaf are short (copper or 500~m DR optics), while links from leaf to spine may need 2~km optics and so FECi.
 
 \begin{figure}[!t]
 \centering
@@ -191,14 +168,14 @@ The usual topology is a \emph{rail-optimized} leaf--spine (Clos) fabric (Fig.~\r
     \node[gpu] (g\s\g) at (\xs+0.55*\g-0.55,0.05) {G\g};
   }
   \node[draw, dashed, rounded corners=2pt, fit=(g\s1)(g\s4), inner sep=3pt] (srv\s) {};
-  \node[font=\tiny, anchor=north] at (srv\s.south) {Server \s\ (NVLink scale-up inside)};
+  \node[font=\tiny, anchor=north] at (srv\s.south) {Server \s\ (NVLink scale up inside)};
 }
 \foreach \s in {1,2} {\foreach \g in {1,2,3,4} {\draw[blue!55, line width=0.5pt] (g\s\g.north) -- (rail\g.south);}}
 \foreach \r in {1,2,3,4} {\draw[gray!60, line width=0.4pt] (rail\r.north) -- (sp1.south); \draw[gray!60, line width=0.4pt] (rail\r.north) -- (sp2.south);}
-\node[font=\tiny, align=left, anchor=west] at (6.15,1.85) {leaf--spine:\\2 km optics\\(FECi)};
-\node[font=\tiny, align=left, anchor=west] at (6.15,0.70) {GPU NIC:\\800G/1.6T,\\DAC or DR\\(FECo)};
+\node[font=\tiny, align=left, anchor=west] at (6.15,1.85) {leaf to spine:\\2 km optics\\(FECi)};
+\node[font=\tiny, align=left, anchor=west] at (6.15,0.70) {GPU NIC:\\800G or 1.6T,\\DAC or DR\\(FECo)};
 \end{tikzpicture}
-\caption{Rail-optimized AI back-end fabric (two servers, four GPUs each shown). Same-index GPUs share a rail switch one hop away; only cross-rail traffic uses the spine, which rail-only designs remove~\cite{wang2024railonly}.}
+\caption{Rail optimized AI back end network (two servers, four GPUs each shown). GPUs with the same index share a rail switch one hop away. Only traffic between rails uses the spine, which rail only designs remove~\cite{wang2024railonly}.}
 \label{fig:rail}
 \end{figure}
 
@@ -206,41 +183,39 @@ The usual topology is a \emph{rail-optimized} leaf--spine (Clos) fabric (Fig.~\r
 \section{Major Applications and Practical Implementations\cb{\#1,\#2,\#3}}
 
 \subsection{Deployments and traffic characteristics\cb{\#3}}
-Besides AI back-end fabrics, the same rates serve front-end switch-to-switch links, where a 102.4~Tb/s switch offers 64 ports of 1.6T or, by breakout, 128 of 800G or 512 of 200G, and the coherent 800G PHYs target 10--40~km data-centre interconnect.
-
-Most scale-out traffic comes from \emph{data parallelism}. In common practice, tensor parallelism stays on the scale-up link and data and pipeline parallelism span servers, so each step ends with an AllReduce (or, with sharded data parallelism, a ReduceScatter plus AllGather) of the gradients over Ethernet. Production reports stress three properties. First, the traffic consists of few, large, periodic and bursty flows with low entropy in the packet 5-tuple~\cite{gangidi2024}. Second, ECMP hashing therefore balances poorly: Meta initially had to make its leaf uplinks 1:2 under-subscribed to absorb flow collisions, before moving to enhanced ECMP with queue-pair scaling and centralised traffic engineering~\cite{gangidi2024}. Third, because of multi-dimensional parallelism, the largest single collective involves at most hundreds of GPUs even in jobs of tens of thousands~\cite{gangidi2024}, which matters for the case study below.
+Outside AI back end networks, a 102.4~Tb/s front end switch can offer 64 ports of 1.6T or, with breakout, 128 of 800G, and the coherent 800G PHYs serve links between data centres. Most scale out traffic comes from \emph{data parallelism}. Tensor parallelism is normally kept on the scale up link, while data and pipeline parallelism stretch across servers. Each step therefore ends with an AllReduce of the gradients over Ethernet (or, in sharded data parallelism, a ReduceScatter followed by an AllGather). Meta's experience points to three properties of this traffic~\cite{gangidi2024}. It is made of a few large, periodic and bursty flows whose packet headers vary very little. ECMP hashing spreads such flows badly, so Meta first had to give its leaf uplinks twice the needed capacity to absorb collisions, and later moved to enhanced ECMP with more queue pairs and to centralised traffic engineering. And because jobs combine several kinds of parallelism, even a job on tens of thousands of GPUs has collectives of at most a few hundred GPUs. That last point matters for our model.
 
 \subsection{Case study: model and assumptions\cb{\#2}}
-Under the $\alpha$--$\beta$ model, sending $n$ bytes over one link takes $\alpha+n/B$, where $\alpha$ is the per-step start-up latency and $B$ the link bandwidth. Ring AllReduce over $P$ GPUs performs $P-1$ ReduceScatter and $P-1$ AllGather steps, each moving $n/P$ bytes~\cite{patarasuk2009}:
+In the latency bandwidth model, sending $n$ bytes over one link takes $\alpha+n/B$, where $\alpha$ is the fixed cost of each step and $B$ is the link bandwidth. Ring AllReduce over $P$ GPUs runs $P-1$ ReduceScatter steps and $P-1$ AllGather steps, and each step moves $n/P$ bytes~\cite{patarasuk2009}:
 \begin{equation}
 T_{\text{ring}} = 2(P-1)\,\alpha + 2\,\frac{P-1}{P}\,\frac{n}{B}.
 \label{eq:ring}
 \end{equation}
-The bandwidth term is optimal for any AllReduce algorithm~\cite{patarasuk2009}. Equating the two terms gives the size above which bandwidth dominates, $n^{*}=P\alpha B$. If a faster link $B_2$ also adds $\Delta\alpha$ of FEC latency per step, it beats a slower link $B_1$ only above the break-even size
+No AllReduce algorithm can send less data than the second term~\cite{patarasuk2009}. Setting the two terms equal gives the size above which bandwidth dominates, $n^{*}=P\alpha B$. Now suppose a faster link $B_2$ also adds $\Delta\alpha$ of FEC delay to each step. It beats a slower link $B_1$ only when the message is larger than
 \begin{equation}
 n_{\text{be}}=\frac{P\,\Delta\alpha}{1/B_1-1/B_2}.
 \label{eq:be}
 \end{equation}
 
-The baseline uses $P=1024$, $\alpha=5~\mu$s and $B=50$, 100 and 200~GB/s for 400G, 800G and 1.6T NICs, with bf16 gradients ($n=2$~bytes per parameter). Decimal units are used throughout (1~MB $=10^6$~B, 1~GB $=10^9$~B), and RoCEv2 header overhead, about 1.5--2\% of a 4~KB-payload frame, is neglected. For FEC, a same-rail ring (Fig.~\ref{fig:rail}) crosses only GPU--leaf links with FECo and incurs no extra delay; a cross-rail ring crosses two leaf--spine links, and if these use 2~km FECi optics at an assumed $\approx$100~ns each (within the 20--100~ns decoding range reported in~\cite{hoefler2023}) the step latency grows by $\Delta\alpha\approx0.2~\mu$s. We also test $\Delta\alpha=0.4~\mu$s as a pessimistic bound for multi-tier paths or slower inner decoders. The fabric is treated as congestion-free. All latency and overlap values are assumptions, and the results are analytical estimates, not measurements. The script, figure data and \LaTeX{} source are openly available in the authors' repository.\footnote{\url{https://github.com/riyanshigambhir/ethernet-ai-fabric-allreduce}}
+Our baseline is $P=1024$, $\alpha=5~\mu$s, and $B=50$, 100 and 200~GB/s for 400G, 800G and 1.6T NICs. Gradients are bf16, so $n$ is 2~bytes per parameter. We use decimal units (1~MB $=10^6$~B, 1~GB $=10^9$~B) and ignore RoCEv2 header overhead, which is about 1.5 to 2\% of a frame with a 4~KB payload. For FEC, a ring inside one rail (Fig.~\ref{fig:rail}) only uses GPU to leaf links with FECo, so there is no extra delay. A ring that crosses rails passes two leaf to spine links. If those use 2~km FECi optics, and we assume about 100~ns per link (inside the 20 to 100~ns decoding range in~\cite{hoefler2023}), each step gets $\Delta\alpha\approx0.2~\mu$s longer. We also try $\Delta\alpha=0.4~\mu$s as a pessimistic case for paths with more tiers or slower decoders. The network is assumed to have no congestion. The latency and overlap values are our own assumptions, so the results are estimates and not measurements. The script, figure data and \LaTeX{} source are in our public repository.\footnote{\url{https://github.com/riyanshigambhir/ethernet-ai-fabric-allreduce}}
 
 \subsection{Case study: results\cb{\#2}}
 
 \begin{figure}[!t]
 \centering
 \includegraphics[width=\columnwidth]{../outputs/fig_allreduce.pdf}
-\caption{Analytical AllReduce for $P=1024$, $\alpha=5~\mu$s. (a) Completion time versus per-GPU message size for ring AllReduce at each rate and an idealised tree-type algorithm at 1.6T; vertical lines mark bf16 gradients of 7B, 70B and 405B models and a 25~MB gradient bucket. (b) Ring speed-up over 400G, including 1.6T paths with 0.2 or 0.4~$\mu$s of extra FECi latency per step.}
+\caption{Analytical AllReduce for $P=1024$ and $\alpha=5~\mu$s. (a) Completion time against message size per GPU for ring AllReduce at each rate and for an idealised tree algorithm at 1.6T. Vertical lines mark the bf16 gradients of 7B, 70B and 405B models and a 25~MB gradient bucket. (b) Ring speedup over 400G, including 1.6T paths with 0.2 or 0.4~$\mu$s of extra FECi delay per step.}
 \label{fig:allreduce}
 \end{figure}
 
 \begin{table}[!t]
-\caption{Ring AllReduce Time and Speed-up over 400G ($\alpha=5~\mu$s)}
+\caption{Ring AllReduce Time and Speedup over 400G ($\alpha=5~\mu$s)}
 \label{tab:case}
 \centering\footnotesize
 \setlength{\tabcolsep}{2.3pt}
 \begin{tabular}{@{}lrrrrrccc@{}}
 \toprule
- & & & \multicolumn{3}{c}{Time (ms)} & \multicolumn{3}{c}{Speed-up} \\
+ & & & \multicolumn{3}{c}{Time (ms)} & \multicolumn{3}{c}{Speedup} \\
 \cmidrule(lr){4-6}\cmidrule(l){7-9}
 Config. & $P$ & $n$ & 400G & 800G & 1.6T & 800G & 1.6T & 1.6T$^{\dagger}$ \\
 \midrule
@@ -251,53 +226,77 @@ Config. & $P$ & $n$ & 400G & 800G & 1.6T & 800G & 1.6T & 1.6T$^{\dagger}$ \\
 Bucket & 1024 & 25M & 11.2 & 10.7 & 10.5 & 1.05 & 1.07 & 0.99 \\
 Bucket & 32 & 25M & 1.28 & 0.79 & 0.55 & 1.61 & 2.32 & 2.22 \\
 \bottomrule
-\multicolumn{9}{@{}p{\columnwidth}@{}}{\scriptsize DP: data parallel only; $n$ in bytes (G $=10^9$, M $=10^6$). $^{\dagger}$With $\Delta\alpha=0.4~\mu$s FECi latency.}
+\multicolumn{9}{@{}p{\columnwidth}@{}}{\scriptsize DP: data parallel only. $n$ in bytes (G $=10^9$, M $=10^6$). $^{\dagger}$With $\Delta\alpha=0.4~\mu$s of FECi delay.}
 \end{tabular}
 \end{table}
 
-\textit{Bandwidth-bound regime.} For multi-gigabyte gradients the latency term ($2\cdot1023\cdot5~\mu\text{s}\approx10.2$~ms) is negligible, so 800G and 1.6T cut AllReduce time by about $2\times$ and $4\times$ relative to 400G (Fig.~\ref{fig:allreduce}a, Table~\ref{tab:case}).
+\textit{Large messages.} With gradients of several gigabytes, the latency term ($2\cdot1023\cdot5~\mu\text{s}\approx10.2$~ms) hardly matters. Moving from 400G to 800G halves the AllReduce time, and 1.6T cuts it to about a quarter (Fig.~\ref{fig:allreduce}a, Table~\ref{tab:case}).
 
-\textit{Latency-bound regime.} Below $n^{*}$ the ring curves collapse onto the latency floor, and a faster port gives almost nothing: for a 1~MB tensor the bandwidth term at 800G is 20~$\mu$s against a 10.2~ms latency term. Because $n^{*}\propto B$, the crossover grows from 256~MB at 400G to 512~MB at 800G and 1.02~GB at 1.6T, so each rate doubling enlarges the range of messages that are latency-bound.
+\textit{Small messages.} Below $n^{*}$ the ring curves sit on the latency floor and a faster port changes almost nothing. For a 1~MB tensor at 800G the bandwidth term is 20~$\mu$s, while the latency term is 10.2~ms. Since $n^{*}$ grows with $B$, it rises from 256~MB at 400G to 512~MB at 800G and 1.02~GB at 1.6T. In other words, every time the rate doubles, a wider range of message sizes ends up limited by latency.
 
-\textit{FEC penalty.} With (\ref{eq:be}), $B_1=50$~GB/s and $B_2=200$~GB/s, a 1.6T path with $\Delta\alpha=0.2~\mu$s only overtakes 400G above $n_{\text{be}}=13.7$~MB, and with $0.4~\mu$s above 27.3~MB; below that it is 4--7\% \emph{slower} (Fig.~\ref{fig:allreduce}b). Against 800G the break-even rises to 41--82~MB. Keeping latency-critical rings on same-rail FECo paths avoids the penalty entirely.
+\textit{FEC cost.} Putting $B_1=50$~GB/s and $B_2=200$~GB/s into (\ref{eq:be}), a 1.6T path with $\Delta\alpha=0.2~\mu$s only overtakes 400G above $n_{\text{be}}=13.7$~MB. With $0.4~\mu$s the threshold is 27.3~MB, and below it 1.6T is 4 to 7\% \emph{slower} (Fig.~\ref{fig:allreduce}b). Against 800G the threshold rises to 41 to 82~MB. Rings that stay inside one rail on FECo links avoid this cost completely.
 
-\subsection{Implications for real training jobs\cb{\#1}}
-\textit{Sharding.} With tensor and pipeline parallelism, each GPU's gradient shrinks by the TP$\times$PP degree, but the data-parallel ring shrinks too. A 70B model with TP\,=\,8 and PP\,=\,4 on 1,024 GPUs gives $n\approx4.4$~GB over $P=32$, and a 405B model with TP\,=\,8 and PP\,=\,16 gives $n\approx6.3$~GB over $P=8$. Both remain strongly bandwidth-bound, so the $2\times$/$4\times$ gains survive realistic sharding (Table~\ref{tab:case}), consistent with Meta's observation that collectives span tens to hundreds of GPUs~\cite{gangidi2024}.
+\subsection{What this means for real training jobs\cb{\#1}}
+\textit{Sharding.} Tensor and pipeline parallelism make each GPU's gradient smaller by the TP$\times$PP factor, but they also make the data parallel ring smaller. A 70B model with TP\,=\,8 and PP\,=\,4 on 1,024 GPUs gives $n\approx4.4$~GB over $P=32$. A 405B model with TP\,=\,8 and PP\,=\,16 gives $n\approx6.3$~GB over $P=8$. Both are still limited by bandwidth, so the 2 and 4 times gains hold (Table~\ref{tab:case}). This also fits Meta's report that collectives span tens to hundreds of GPUs~\cite{gangidi2024}.
 
-\textit{Gradient buckets.} Frameworks split gradients into buckets (PyTorch DDP defaults to 25~MB) so communication overlaps the backward pass. A 25~MB bucket on a 32-GPU ring still gains $2.3\times$ at 1.6T, but on a 1,024-GPU ring it gains only 7\%, and with 0.4~$\mu$s of FECi latency it is 1\% slower than at 400G. Small buckets on large rings are exactly where latency, not line rate, decides performance.
+\textit{Gradient buckets.} Frameworks send gradients in buckets so communication can overlap the backward pass (PyTorch DDP uses 25~MB by default). On a 32 GPU ring, a 25~MB bucket is still 2.3 times faster at 1.6T. On a 1,024 GPU ring it gains only 7\%, and with 0.4~$\mu$s of FECi delay it is 1\% slower than at 400G. This is the case where latency, not line rate, decides the result.
 
-\textit{Algorithm choice.} Tree-type algorithms, such as NCCL's double binary trees, need only $O(\log_2P)$ steps. An idealised pipelined tree has a latency floor of $2\alpha\lceil\log_2P\rceil\approx0.1$~ms instead of 10.2~ms and a crossover of $\approx2.5$--10~MB instead of 0.26--1.02~GB, about two orders of magnitude lower (Fig.~\ref{fig:allreduce}a). This is why NCCL uses trees for small messages and rings for large ones, and it lets faster links pay off for much smaller buckets.
+\textit{Algorithm.} Tree algorithms such as NCCL's double binary trees need only about $\log_2P$ steps. An idealised pipelined tree has a latency floor of $2\alpha\lceil\log_2P\rceil\approx0.1$~ms instead of 10.2~ms, and its crossover falls to about 2.5 to 10~MB from 0.26 to 1.02~GB, roughly a hundred times lower (Fig.~\ref{fig:allreduce}a). This is why NCCL uses trees for small messages and rings for large ones.
 
-\textit{Step time.} Training speeds up less than AllReduce. With compute time $T_c$, a fraction $\rho$ of communication hidden by overlap and $r=T_{\text{comm}}/T_c$ at 400G, the step speed-up of 1.6T for bandwidth-bound messages is $[1+(1-\rho)r]/[1+(1-\rho)r/4]$: $1.60\times$, $1.33\times$ and $1.14\times$ for $r=1$ and $\rho=0$, 0.5 and 0.8, falling to $1.18\times$, $1.09\times$ and $1.04\times$ for $r=0.25$.
-
-\textit{Model limits.} The model ignores congestion, ECMP collisions, multi-tier queuing and transport behaviour (RoCEv2 versus Ultra Ethernet), and uses assumed $\alpha$, $\Delta\alpha$ and $\rho$; packet-level simulation or testbed measurement is needed to confirm the trends.
+\textit{Step time.} A training step speeds up less than its AllReduce does. Let $T_c$ be compute time, $\rho$ the fraction of communication hidden by overlap, and $r=T_{\text{comm}}/T_c$ at 400G. For messages limited by bandwidth, 1.6T speeds up a step by $[1+(1-\rho)r]/[1+(1-\rho)r/4]$. With $r=1$ that is 1.60, 1.33 and 1.14 times for $\rho=0$, 0.5 and 0.8. With $r=0.25$ it drops to 1.18, 1.09 and 1.04 times. The model leaves out congestion, ECMP collisions and transport behaviour.
 
 %=====================================================================
 \section{Advantages, Limitations and Challenges\cb{\#2,\#3}}
 
 \subsection{Advantages\cb{\#2}}
-Doubling the lane rate doubles port capacity without adding lanes, so switch radix, faceplate density and cabling stay manageable while bandwidth per GPU doubles. Breakout lets one switch generation serve 200G to 1.6T endpoints, and the open multi-vendor Ethernet ecosystem, with standard optics and management tools, lowers cost compared with proprietary interconnects; Meta cites exactly this reuse of existing Clos designs and tooling as a reason for choosing RoCE~\cite{gangidi2024}. Because the MAC is unchanged, RDMA transports run on the new PHYs without modification.
+Doubling the lane rate doubles port capacity without adding lanes. Switch radix, faceplate density and cabling stay manageable while each GPU gets twice the bandwidth. Breakout lets one switch generation serve endpoints from 200G up to 1.6T. Ethernet is also open and multivendor, with standard optics and management tools, which keeps costs below proprietary interconnects. Meta names exactly this, being able to reuse its existing Clos designs and tooling, as a reason it chose RoCE~\cite{gangidi2024}. And since the MAC is unchanged, RDMA transports run on the new PHYs as they are.
 
-\subsection{Limitations and challenges\cb{\#3}}
-\textit{Power and reach.} 200G lanes need stronger DSPs and higher-bandwidth optics, so module power rises, and passive copper reach shrinks to roughly one rack.
-\textit{Latency.} Every FEC-terminating link adds buffering and decoding delay, and FECi adds a second stage; as Section~V shows, this hurts precisely the small, latency-bound collectives that faster links cannot help.
-\textit{Lossless transport.} RoCEv2 recovers from loss with go-back-N, so operators rely on Priority Flow Control (PFC). PFC can cause head-of-line blocking, congestion trees and even deadlock, and its headroom buffer scales with the bandwidth--delay product, so it grows with every rate increase~\cite{hoefler2023}. RoCE's in-order delivery also prevents spraying a flow over many paths, so a few elephant flows collide under ECMP~\cite{hoefler2023}.
-\textit{Congestion control.} The standard RoCE algorithm, DCQCN, is hard to tune for collectives: Meta found that tight ECN thresholds hurt collective completion time, ran its 400G deployments without DCQCN, and instead relies on PFC plus receiver-driven traffic admission in the collective library~\cite{gangidi2024}.
-\textit{Maturity and competition.} P802.3dj is still a draft at the time of writing, early 200G-lane parts are costly, and InfiniBand and proprietary scale-up links still lead on latency in some deployments.
+\subsection{Go Back N recovery in RoCEv2\cb{\#2}}
+RoCEv2 carries the InfiniBand transport over UDP/IP, and with it a Go Back N (GBN) style of error recovery~\cite{hoefler2023}. Every packet has a sequence number, and the receiver only accepts the next one it expects. When it sees a gap, it sends a negative acknowledgement (NACK) and throws away every later packet, even ones that arrived intact. The sender then resends everything from the missing packet onwards. This is the same sliding window trade off taught for data link control: GBN keeps the receiver very simple because it needs no reordering buffer, but one loss costs a whole window. Here the window is about one bandwidth delay product (BDP). Hoefler \emph{et~al.} assume 600~ns per hop and six hops, which gives a round trip time of 3.6~$\mu$s~\cite{hoefler2023}. With that figure, a single loss throws away and resends about 180~KB at 400G, 360~KB at 800G and 720~KB at 1.6T, roughly 44, 88 and 176 packets of 4~KB.
+
+If losses only come from bit errors, this cost is tiny. Hoefler \emph{et~al.} estimate the bandwidth lost to GBN at 800G as only 0.00013\% when FEC brings the link BER to $10^{-12}$~\cite{hoefler2023}. The real damage is elsewhere. First, a packet that arrives out of order looks exactly like a loss, so RoCEv2 has to send each flow along a single path. That is why its few large flows collide under ECMP instead of being spread across the network. Second, a drop caused by congestion now wastes a whole BDP, and the BDP doubles with every rate step. Operators therefore make the network lossless with Priority Flow Control (PFC). PFC brings its own problems: head of line blocking, congestion trees and even deadlock. Its headroom buffer also grows with the BDP, so it gets more expensive at every rate~\cite{hoefler2023}. Meta runs its 400G clusters this way: it keeps GBN for the rare drops caused by faulty links, relies on PFC, and has dropped the DCQCN congestion control in favour of admission control driven by the receiver in its collective library~\cite{gangidi2024}.
+
+\subsection{Other limitations\cb{\#3}}
+\textit{Power and reach.} 200G lanes need stronger DSPs and faster optics, so modules use more power, and passive copper now reaches only about the length of a rack.
+\textit{Latency.} Every link that terminates FEC adds buffering and decoding delay, and FECi adds a second stage. Section~V shows that this hurts exactly the small collectives that faster links cannot help.
+\textit{Maturity and competition.} P802.3dj is still a draft as we write this, early 200G parts are costly, and InfiniBand and proprietary scale up links still win on latency in some deployments.
 
 %=====================================================================
-\section{Future Scope and Emerging Developments\cb{\#3}}
-\textit{Smarter transport.} The Ultra Ethernet Consortium released Specification~1.0 on 11~June~2025~\cite{hoefler2025uec}. Its Ultra Ethernet Transport (UET) is connectionless: ephemeral packet-delivery contexts are created by the first arriving packet, so state scales to millions of endpoints without per-pair queue pairs~\cite{hoefler2025uec}. The default reliable-unordered mode sprays packets across all equal-cost paths by varying an entropy value per packet, tolerates lossy Ethernet without PFC, and retransmits selectively, optionally helped by switch packet trimming. Congestion is managed by two complementary algorithms: sender-side NSCC, which uses ECN and RTT signals, and receiver-credit RCCC, which handles incast~\cite{hoefler2025uec}. UE leaves the PHY unchanged and requires only ECMP and ECN in switches, adding optional link-level retry and credit-based flow control negotiated through LLDP~\cite{hoefler2025uec}. It therefore runs directly on 802.3df/dj links: the PHY sets the ceiling, and the transport decides how close training gets to it.
+\section{Future Scope and Emerging Developments\cb{\#1,\#3}}
 
-\textit{400G per lane.} The P802.3dv project starts the next doubling, enabling 1.6T over four lanes and 3.2T ports, and will sharpen the SNR, equalisation and FEC-latency issues discussed above.
+\subsection{Ultra Ethernet\cb{\#3}}
+The Ultra Ethernet Consortium (UEC) released Specification~1.0 on 11~June~2025. Its new Ultra Ethernet Transport (UET) is designed to fix the GBN problems described above, and it can be implemented fully in hardware~\cite{hoefler2025uec}. Table~\ref{tab:uet} compares it with RoCEv2.
 
-\textit{Optics closer to the ASIC.} Linear-drive pluggable optics remove the module DSP and let the host SerDes drive the optics, while co-packaged optics place optical engines beside the switch die; both cut power per bit and some latency at the cost of reach and serviceability.
+\begin{table}[!t]
+\caption{RoCEv2 Compared with Ultra Ethernet Transport~\cite{hoefler2023,hoefler2025uec}}
+\label{tab:uet}
+\centering\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{1.55cm}>{\raggedright\arraybackslash}p{2.95cm}>{\raggedright\arraybackslash}p{3.35cm}@{}}
+\toprule
+Feature & RoCEv2 & UET (UE 1.0) \\
+\midrule
+Loss recovery & Go Back N from the lost packet & Selective retransmission (SACK bitmap); GBN only in ROD mode \\
+Ordering & Strict, per flow & Unordered by default (RUD) \\
+Paths per flow & One (ECMP hash) & Many (packet spraying) \\
+Network & Lossless, PFC needed & Works on lossy Ethernet \\
+Loss detection & Gap in sequence & Gap, timeout, or switch trimming \\
+Congestion control & DCQCN (rate based) & NSCC at sender, RCCC at receiver \\
+Connection state & Queue pair per peer & Short lived contexts, no setup delay \\
+\bottomrule
+\end{tabular}
+\end{table}
 
-\textit{Topology and intelligence.} Flatter rail-only fabrics reduce hop count and hence cumulative FEC delay~\cite{wang2024railonly}, and Ethernet is being pushed into scale-up domains. Learning-based congestion control, link-health prediction from FEC error counters, topology-aware job placement, and validating the trends of Section~V by packet-level simulation and testbed measurement are promising directions.
+The default mode, Reliable Unordered Delivery (RUD), accepts packets in any order. This is what lets UET spray the packets of one message over every equal cost path, by giving each packet a different entropy value that switches hash on. Lost packets are reported with a selective acknowledgement bitmap, so only the missing ones are resent rather than a whole window~\cite{hoefler2025uec}. Switches may also \emph{trim} a packet they would otherwise drop. They cut off the payload and forward only the header, so the receiver learns about the loss almost immediately and asks for that packet again. Congestion is handled by two algorithms that work together: NSCC at the sender uses ECN marks and round trip time, and RCCC at the receiver hands out credits, which deals well with incast.
+
+GBN has not disappeared completely. UET keeps it in the Reliable Ordered Delivery (ROD) mode for simple endpoints, but uses one path there, which makes ROD the slower option. More interestingly, UE's optional Link Level Retry (LLR) uses GBN on each individual link. That works well because the link round trip is only about 1~$\mu$s and frames are lost only to PHY errors, for example uncorrectable FEC symbols, never to congestion~\cite{hoefler2025uec}. In effect, GBN moves from the end to end path, where it does badly, to the single link, where its simplicity pays off. UE changes nothing in the 802.3 PHY and needs only ECMP and ECN from switches, with LLR and credit based flow control negotiated through LLDP. It therefore runs directly on 802.3df and P802.3dj links. The PHY sets the speed limit, and the transport decides how close training gets to it.
+
+\subsection{Beyond 200G lanes\cb{\#1}}
+The P802.3dv project starts the next doubling to 400G lanes, allowing 1.6T over four lanes and 3.2T ports. This will make the SNR, equalisation and FEC delay problems even harder. Linear drive and co packaged optics move the optics closer to the switch chip to save power, and rail only networks cut hops and so total FEC delay~\cite{wang2024railonly}. We would also like to check the trends of Section~V with packet level simulation or testbed measurements.
 
 %=====================================================================
 \section{Conclusion\cb{\#1,\#2,\#3}}
-IEEE Std~802.3df-2024 delivered 800~Gb/s Ethernet by reusing 100G lanes, and P802.3dj completes the step to 1.6~Tb/s by doubling the lane rate to 200~Gb/s with 106.25~GBd PAM4, RS(544,514) FEC and, on 2~km optics, a concatenated Hamming inner code. Our analytical study shows that the benefit is concentrated in bandwidth-bound collectives, where 800G and 1.6T cut ring AllReduce time by about $2\times$ and $4\times$ even for realistically sharded 70B and 405B models, while small buckets on large rings gain little and can lose slightly to inner-FEC delay unless kept on FECo paths or served by tree algorithms. The practical value of 1.6T Ethernet therefore depends as much on latency, transport and topology as on the raw line rate.
+802.3df brought 800~Gb/s Ethernet with 100G lanes, and P802.3dj reaches 1.6~Tb/s by doubling the lane rate with 106.25~GBd PAM4, RS(544,514) FEC and, on 2~km optics, a Hamming inner code. Our model shows that the gain lands mainly on collectives limited by bandwidth. There, 800G and 1.6T cut ring AllReduce time to about a half and a quarter, even for realistically sharded 70B and 405B models. Small buckets on large rings gain little, and can even lose to inner FEC delay unless they stay on FECo paths or use tree algorithms. At the transport layer, RoCEv2's Go Back N recovery forces single path, lossless operation, which becomes harder to sustain as links speed up. Ultra Ethernet answers with unordered delivery, packet spraying and selective retransmission. So the real value of 1.6T Ethernet depends as much on latency, transport and topology as on line rate.
 
 %=====================================================================
 \begin{thebibliography}{9}
@@ -311,7 +310,7 @@ A. Gangidi \emph{et al.}, ``RDMA over Ethernet for distributed AI training at Me
 \emph{IEEE Standard for Ethernet Amendment 9: Media Access Control Parameters for 800 Gb/s and Physical Layers and Management Parameters for 400 Gb/s and 800 Gb/s Operation}, IEEE Std 802.3df-2024, Feb.\ 2024.
 
 \bibitem{p8023dj}
-\emph{IEEE P802.3dj Draft Standard for Ethernet Amendment: Media Access Control Parameters for 1.6 Tb/s and Physical Layers and Management Parameters for 200 Gb/s, 400 Gb/s, 800 Gb/s, and 1.6 Tb/s Operation}, IEEE P802.3dj draft (IEEE-SA ballot), 2026.
+\emph{IEEE P802.3dj Draft Standard for Ethernet Amendment: Media Access Control Parameters for 1.6 Tb/s and Physical Layers and Management Parameters for 200 Gb/s, 400 Gb/s, 800 Gb/s, and 1.6 Tb/s Operation}, IEEE P802.3dj draft (IEEE SA ballot), 2026.
 
 \bibitem{patarasuk2009}
 P. Patarasuk and X. Yuan, ``Bandwidth optimal all-reduce algorithms for clusters of workstations,'' \emph{J. Parallel Distrib. Comput.}, vol.\ 69, no.\ 2, pp.\ 117--124, 2009.

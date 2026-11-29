@@ -27,7 +27,7 @@ A technical review of **IEEE Std 802.3df-2024** (800GbE) and **IEEE P802.3dj** (
 
 Baseline: α = 5 µs, bf16 gradients (2 B/parameter), decimal units (1 MB = 10⁶ B). Times in ms.
 
-| Configuration | P | n | 400G | 800G | 1.6T | Speed-up 800G / 1.6T / 1.6T + 0.4 µs FECi |
+| Configuration | P | n | 400G | 800G | 1.6T | Speedup 800G / 1.6T / 1.6T + 0.4 µs FECi |
 | :--- | ---: | ---: | ---: | ---: | ---: | :---: |
 | 7B, data-parallel only | 1024 | 14 GB | 570 | 290 | 150 | 1.96 / 3.80 / 3.77 |
 | 70B, data-parallel only | 1024 | 140 GB | 5605 | 2807 | 1409 | 2.00 / 3.98 / 3.98 |
